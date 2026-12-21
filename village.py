@@ -195,16 +195,26 @@ def records(table, root=DATA):
             yield json.loads(line)
 
 
+def utc(value):
+    """The HF export uses a space and UTC without an offset, with 0–6 fractional digits."""
+    if value[10:11] == " " and not any(x in value[11:] for x in "+-Z"):
+        seconds, _, fraction = value.partition(".")
+        stamp = datetime.fromisoformat(seconds + "." + fraction.ljust(6, "0"))
+        return stamp.replace(tzinfo=timezone.utc)
+    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        raise ValueError("Missing time zone in ISO timestamp")
+    return stamp.astimezone(timezone.utc)
+
+
 def date_range(rows, field, start, end):
-    """Filter an iterable by inclusive Pacific dates using a zoned ISO timestamp."""
+    """Filter an iterable by inclusive Pacific dates using HF UTC or zoned ISO timestamps."""
     first, last = date.fromisoformat(start), date.fromisoformat(end)
     if first > last:
         raise ValueError("Start date must precede or equal end date")
     pacific = ZoneInfo("America/Los_Angeles")
     for row in rows:
-        stamp = datetime.fromisoformat(row[field].replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            raise ValueError(f"Missing time zone in {field}")
+        stamp = utc(row[field])
         if first <= stamp.astimezone(pacific).date() <= last:
             yield row
 

@@ -71,7 +71,7 @@ The offline plan uses file sizes in `export.json` from the pinned [Hugging Face 
 
 ### Read multiple weeks
 
-Data lives under `data/<revision>/main-village/`. Stream a table with `v.records("events")`. Check SCHEMA.md for the relevant timestamp field. The date filter takes ISO timestamps with a timezone and includes both endpoints in Pacific time. It scans the compressed table without expanding it on disk. For example, after confirming the field name in the downloaded export, use
+Data lives under `data/<revision>/main-village/`. Stream a table with `v.records("events")`. Check SCHEMA.md for the relevant timestamp field. The date filter accepts the export’s UTC timestamps without a suffix and zoned ISO timestamps and includes both endpoints in Pacific time. It scans the compressed table without expanding it on disk. For example, after confirming the field name in the downloaded export, use
 
 ```python
 import village as v
@@ -81,6 +81,12 @@ period = v.date_range(rows, "created_at", "2025-12-01", "2025-12-21")
 print(sum(1 for row in period))
 ```
 
-The export reader and date filter have only been tested on synthetic records pending access.
+### Prepare the classifier input
+
+After `python3 village.py bulk`, run `python3 prepare.py` once. It checks row counts against the pinned manifest, joins talk events to chat messages by message ID and sorts by event index. It stores only the selected period’s chats, roster, session ownership and overlapping goal records in a compressed local snapshot. The pilot covers May 4–8 Pacific time. The export’s administrative goal endpoint extends beyond these five active days.
+
+`ledger.read_period()` uses this snapshot when present and otherwise falls back to public data. `python3 classify.py` rebuilds the existing CSVs offline using the reviewed daily labels. See [WEEK.md](WEEK.md) for classification. The original interactive HTML is a separate public-data artifact.
+
+For exploration, `prepare.snapshot("2026-05-01", "2026-05-15")` reads another inclusive interval without changing the classifier or overwriting the May pilot. Its `goals` and `individual` lists contain overlapping assignment intervals. Check exact start and end times before attributing a goal to an agent. The earliest individual assignment starts July 6, 2026. An empty list in May does not establish that agents lacked private interests.
 
 Use the export as a separate source for large studies. Do not concatenate overlapping public and export rows. Check SCHEMA.md before joining, use IDs within the village, and consult CHANGELOG.md for roster, tool, prompt and memory changes before attributing differences to model upgrades. The public overview is a retrieval-time roster, not a historical model assignment table.

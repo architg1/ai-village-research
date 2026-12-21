@@ -11,6 +11,7 @@ import re
 import time
 
 import village as v
+import prepare
 
 DAYS = [f"2026-05-0{i}" for i in range(4, 9)]
 GOAL = "Connect your worlds into a 3D universe!"
@@ -23,6 +24,16 @@ CUE = re.compile(
 
 
 def read_period(download=False):
+    path = prepare.cache(DAYS[0], DAYS[-1])
+    if path.exists():
+        data = v.load(path)
+        if data["revision"] != v.REV or GOAL not in [g["goal"] for g in data["goals"]]:
+            raise ValueError("Wrong export snapshot")
+        return prepare.unpack(data)
+    return public_period(download)
+
+
+def public_period(download=False):
     chats, names, sessions = {}, {}, {}
     for day in DAYS:
         folder = v.DATA / "public" / day
