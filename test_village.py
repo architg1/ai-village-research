@@ -52,3 +52,20 @@ class Readers(unittest.TestCase):
         with v.gzip.open(folder / "events.jsonl.gz", "wt") as f:
             f.write('{"id":1}\n{"id":2}\n')
         self.assertEqual(list(v.records("events", self.root)), [{"id": 1}, {"id": 2}])
+
+    def test_selection(self):
+        core = v.selection()
+        self.assertIn("main-village/events.jsonl.gz", core)
+        self.assertLess(sum(core.values()), 10**9)
+        self.assertEqual(set(v.selection(memories=True)) - set(core),
+                         {"main-village/agent_memories.jsonl.gz"})
+        self.assertEqual(set(v.selection(turns=True)) - set(core),
+                         {"main-village/computer_use_turns.jsonl.gz"})
+
+    def test_multiweek_pacific_boundaries(self):
+        rows = [{"ts": t} for t in ("2025-12-01T07:59:59Z", "2025-12-01T08:00:00Z",
+                                    "2025-12-22T07:59:59Z", "2025-12-22T08:00:00Z")]
+        self.assertEqual(list(v.date_range(iter(rows), "ts", "2025-12-01", "2025-12-21")),
+                         rows[1:3])
+        with self.assertRaisesRegex(ValueError, "Missing time zone"):
+            list(v.date_range([{"ts": "2025-12-08T12:00:00"}], "ts", DAY, DAY))

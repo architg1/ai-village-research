@@ -10,13 +10,15 @@ import shutil
 import subprocess
 import tempfile
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("VILLAGE_DATA", ROOT / "data"))
 API = "https://theaidigest.org/village/api/"
 VILLAGE = "00ebc425-074c-466f-ab2d-5aa2efa445aa"
 REPO = "aidigestorg/ai-village"
-REV = "4121d4a4cdedd102a3a3be1fdad954c588b0b6db"
+EXPORT = json.loads((ROOT / "export.json").read_text())
+REV = EXPORT["revision"]
 TABLES = "agents agent_goals village_goals events chat_rooms chat_messages computer_use_sessions agent_memories".split()
 
 
@@ -148,16 +150,39 @@ def detail(kind, uid, before=None, root=DATA):
     return path
 
 
-def bulk(turns=False):
-    if not shutil.which("hf"):
+def selection(turns=False, memories=False):
+    skip = set()
+    if not turns:
+        skip.add("main-village/computer_use_turns.jsonl.gz")
+    if not memories:
+        skip.add("main-village/agent_memories.jsonl.gz")
+    return {k: n for k, n in EXPORT["bytes"].items() if k not in skip}
+
+
+def bulk(turns=False, memories=False, plan=False):
+    files = selection(turns, memories)
+    dest = DATA / REV
+    pending = {k: n for k, n in files.items()
+               if not (dest / k).is_file() or (dest / k).stat().st_size != n}
+    needed = sum(pending.values())
+    print(f"Selected {sum(files.values()):,} bytes, estimated remaining {needed:,} bytes",
+          flush=True)
+    if plan:
+        for k, n in files.items():
+            print(f"{n:>14,}  {k}")
+        return
+    local = ROOT / ".venv" / "bin" / "hf"
+    cli = str(local) if local.is_file() else shutil.which("hf")
+    if not cli:
         raise RuntimeError("Install the Hugging Face CLI and authenticate. See README.md.")
-    if shutil.disk_usage(DATA if DATA.exists() else ROOT).free < 1024**3:
-        raise RuntimeError("Less than 1 GiB free. Choose a larger VILLAGE_DATA volume.")
-    tables = TABLES + (["computer_use_turns"] if turns else [])
-    files = ["SCHEMA.md", "CHANGELOG.md", "main-village/README.md",
-             "main-village/manifest.json"] + [f"main-village/{t}.jsonl.gz" for t in tables]
-    subprocess.run(["hf", "download", REPO, *files, "--repo-type", "dataset",
-                    "--revision", REV, "--local-dir", str(DATA / REV)], check=True)
+    DATA.mkdir(parents=True, exist_ok=True)
+    if needed and shutil.disk_usage(DATA).free < needed + 2 * 1024**3:
+        raise RuntimeError("Insufficient space for this selection plus 2 GiB reserve.")
+    subprocess.run([cli, "download", REPO, *files, "--repo-type", "dataset",
+                    "--revision", REV, "--local-dir", str(dest)], check=True)
+    for name, size in files.items():
+        if (dest / name).stat().st_size != size:
+            raise ValueError(f"Unexpected file size for {name}")
 
 
 def records(table, root=DATA):
@@ -170,6 +195,20 @@ def records(table, root=DATA):
             yield json.loads(line)
 
 
+def date_range(rows, field, start, end):
+    """Filter an iterable by inclusive Pacific dates using a zoned ISO timestamp."""
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    if first > last:
+        raise ValueError("Start date must precede or equal end date")
+    pacific = ZoneInfo("America/Los_Angeles")
+    for row in rows:
+        stamp = datetime.fromisoformat(row[field].replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            raise ValueError(f"Missing time zone in {field}")
+        if first <= stamp.astimezone(pacific).date() <= last:
+            yield row
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -179,7 +218,10 @@ def main():
     mem = commands.add_parser("memories")
     mem.add_argument("agent_id")
     mem.add_argument("--before", type=int, help="UTC epoch milliseconds")
-    commands.add_parser("bulk").add_argument("--turns", action="store_true")
+    download = commands.add_parser("bulk")
+    download.add_argument("--turns", action="store_true")
+    download.add_argument("--memories", action="store_true")
+    download.add_argument("--plan", action="store_true", help="Preview file sizes offline")
     commands.add_parser("count").add_argument("table", choices=TABLES + ["computer_use_turns"])
     args = parser.parse_args()
     if args.command == "sample":
@@ -188,7 +230,7 @@ def main():
         print(sum(1 for _ in events(args.day)), "events,",
               sum(1 for _ in messages(args.day)), "chat messages")
     elif args.command == "bulk":
-        bulk(args.turns)
+        bulk(args.turns, args.memories, args.plan)
     elif args.command == "count":
         print(sum(1 for _ in records(args.table)))
     elif args.command == "turns":

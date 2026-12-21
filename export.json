@@ -1,0 +1,18 @@
+{
+  "revision": "4121d4a4cdedd102a3a3be1fdad954c588b0b6db",
+  "bytes": {
+    "CHANGELOG.md": 35130,
+    "SCHEMA.md": 21332,
+    "main-village/README.md": 6831,
+    "main-village/agent_goals.jsonl.gz": 5824,
+    "main-village/agent_memories.jsonl.gz": 4196626100,
+    "main-village/agents.jsonl.gz": 7671,
+    "main-village/chat_messages.jsonl.gz": 75648705,
+    "main-village/chat_rooms.jsonl.gz": 2389,
+    "main-village/computer_use_sessions.jsonl.gz": 95744842,
+    "main-village/computer_use_turns.jsonl.gz": 6101516076,
+    "main-village/events.jsonl.gz": 725159136,
+    "main-village/manifest.json": 1072,
+    "main-village/village_goals.jsonl.gz": 4883
+  }
+}

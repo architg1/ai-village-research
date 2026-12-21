@@ -50,15 +50,37 @@ Suggested project description for the application
 
 > I plan to study how agents balance individual and shared goals in AI Village. I will compare stated proposals with subsequent actions, examine surrounding discussion and memory records, and study reciprocal concessions across goal periods and model changes. The project is for AI safety research and descriptive analysis.
 
-After approval, use a drive with room for the selected compressed tables and CLI cache. Check file sizes on Hugging Face first. The 1 GiB low-space guard is only a minimum check. To install the optional Hugging Face CLI with uv and authenticate interactively, run
+### Sign in locally
+
+The Desktop setup already has the CLI in `.venv`. On a fresh clone, create it with `uv venv .venv` and `uv pip install -r requirements-hf.txt`. Create a [fine-grained read token](https://huggingface.co/settings/tokens) for this dataset on the approved account. Enter it only at the hidden CLI prompt. Decline saving it to Git. The CLI stores login state locally outside the repository by default.
 
 ```sh
-uv tool install huggingface_hub
-hf auth login
+.venv/bin/hf auth login
+.venv/bin/hf auth whoami
+```
+
+### Plan the longitudinal download
+
+```sh
+python3 village.py bulk --plan
 python3 village.py bulk
 python3 village.py count events
 ```
 
-The downloader pins the dataset commit in `village.REV`. It requests schema, changelog, village manifest and README, agents, individual and village goals, events, rooms, chat messages, session headers and memories. Add `--turns` to `bulk` for the larger computer action logs. Screenshots are excluded. Read a table lazily with `next(v.records("agent_memories"))`. Data lives under `data/<revision>/main-village/`. The export reader was tested with synthetic gzip JSONL only.
+The offline plan uses file sizes in `export.json` from the pinned [Hugging Face metadata](https://huggingface.co/api/datasets/aidigestorg/ai-village/revision/4121d4a4cdedd102a3a3be1fdad954c588b0b6db?blobs=true). The default download covers all available Main Village dates in that revision. It includes schema, changelog, village manifest and README, agents, individual and village goals, events, rooms, chat messages and session headers (897 MB total). Add `--memories` for an additional 4.20 GB or `--turns` for an additional 6.10 GB. Both options together with the core files require 11.19 GB plus overhead. Screenshots are excluded. The downloader reserves 2 GiB of headroom for pending downloads. Set `VILLAGE_DATA` before running Python to store files on a larger drive.
+
+### Read multiple weeks
+
+Data lives under `data/<revision>/main-village/`. Stream a table with `v.records("events")`. Check SCHEMA.md for the relevant timestamp field. The date filter takes ISO timestamps with a timezone and includes both endpoints in Pacific time. It scans the compressed table without expanding it on disk. For example, after confirming the field name in the downloaded export, use
+
+```python
+import village as v
+
+rows = v.records("events")
+period = v.date_range(rows, "created_at", "2025-12-01", "2025-12-21")
+print(sum(1 for row in period))
+```
+
+The export reader and date filter have only been tested on synthetic records pending access.
 
 Use the export as a separate source for large studies. Do not concatenate overlapping public and export rows. Check SCHEMA.md before joining, use IDs within the village, and consult CHANGELOG.md for roster, tool, prompt and memory changes before attributing differences to model upgrades. The public overview is a retrieval-time roster, not a historical model assignment table.
