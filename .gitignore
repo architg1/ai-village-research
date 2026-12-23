@@ -3,4 +3,11 @@ data/
 .venv/
 __pycache__/
 .DS_Store
-.ipynb_checkpoints/
+results/**/*sample.md
+archive/
+results/qwen3.8-flash/
+# label files quote or summarise chat and reasoning
+results/**/requests.json
+results/**/split_requests.json
+results/**/responses.json
+results/**/answers-*.json

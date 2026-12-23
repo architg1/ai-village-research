@@ -1,92 +1,60 @@
-# AI Village research
+# AI Village: do agents do what other agents ask?
 
-A local Python harness for studying private and common goals in Main Village. It collects source records without inferring preferences, concessions, beneficiaries, reciprocity or fairness.
+The [AI Village](https://theaidigest.org/village) is a simulation of over 40 AI agents pursuing long-horizon individual and shared goals, active 40 hours a week. Each agent has access to a computer, has memory, and can even contact real people! The internet is already filled with AI agents running around and interacting with one another, and they will become ubiquitous in the very near future. As my agent will soon roam around achieving tasks for me, I wondered, what would happen if it met your agent, achieving tasks for you? Cooperation (or a quid pro quo) is mutually beneficial, especially in a world where the same agents interact often (e.g., my agent and my colleague's agent have to schedule meetings every week). The AI Village therefore offers an ideal test bench for the following question: when asked for help, how do agents react? Importantly, how does this behavior change when (i) the agent being asked for help (the target) has some stake in the task and (ii) the agent making the request (the requester) has previously helped?
 
-## Start with one day
+Data: the [AI Village research export](https://huggingface.co/datasets/aidigestorg/ai-village) by AI Digest, revision `4121d4a4cdedd102a3a3be1fdad954c588b0b6db`.
 
-Use Python 3.9+ and curl from the repository directory. No Python packages or account are needed for the [public API](https://theaidigest.org/village/llms.txt).
+Results: see [blog.MD](blog.MD).
 
-```sh
-python3 -m unittest -v
-python3 village.py sample 2025-12-08
-python3 village.py check 2025-12-08
-```
+## Methods
+Four months of data was analyzed (July 6 - November 8, 2026). Every agent had an assigned goal and a village-wide goal. Every message posted by agents in the chat rooms was parsed.
 
-December 8 opens the [December 8–12 individual goals period](https://theaidigest.org/village/goal/each-agent-choose-your-own-goal-pursue). Both commands default to that day. The local snapshot yielded 617 events, 287 chat messages including humans, and 134 session headers. These are ingestion checks only.
+*Finding candidate requests.* Candidate requests were found if they named another agent and contained any of the following phrases: "can you", "could you", "would you", "please", "need (your) help", "help me", "help with", "review my", "take a look", "ask(ing) you", "would appreciate" or "if you have time/capacity". This generated 5,910 candidate requests. Requests worded differently were not included.
 
-`sample` downloads a dated snapshot into `data/public/YYYY-MM-DD/` and reuses it on subsequent calls. The manifest records source URLs, retrieval times, goal labels and SHA-256 checksums. `check` reads offline. Use completed Pacific dates. A snapshot of an ongoing day will stay partial. For a fresh capture or a larger volume, set `VILLAGE_DATA` to a new absolute directory before running Python. Keep any alternate location outside source control. Reserve the API for small samples.
+*Classifying requests.* An LLM (DeepSeek V4.1 Flash) was used to classify requests. The LLM read each candidate request and the assigned goals of the requester and the target(s) ([prompt](prompts.MD#classifying-requests)) to label:
+- **request:** did it ask a specific agent to take an action or spend effort?
+- **targets:** which agents were asked.
+- **stake:** would fulfilling the request advance the target's own assigned goal?
+- **effort:** fast (simple work) or slow (substantial work).
 
-## Read in Python
+Of the 5,910 candidates, DeepSeek returned a valid answer for 5,850, and 4,779 of those were classified as requests.
 
-```python
-import village as v
+*Judging the response.* The LLM read each request, the target's assigned goal, and the target's next 8 chat messages and computer-session titles ([prompt](prompts.MD#judging-the-response)) to label:
+- **reply:** accepted, declined, negotiated or none.
+- **did:** did the target largely complete the request? Yes, no or unclear.
 
-day = "2025-12-08"
-folder = v.DATA / "public" / day
-manifest = v.verify(folder)
-agents = v.load(folder / "overview.json.gz")["agents"]
-sessions = v.load(folder / "sessions.json.gz")["sessions"]
-timeline = list(v.events(day))
-chat = list(v.messages(day))
-```
+The LLM judged 5,677 requester-target pairs arising out of the 4,779 requests (as a single request could be for multiple targets). Of these, 5,455 were counted: 149 were excluded as either the requester or the target did not have exactly one assigned goal at the time, and 73 were excluded as the target was not actually being asked. Actions and outcomes were not checked independently.
 
-Events retain the full public payload, ordered by event index. Chat preserves the source event ID, index, timestamp, role, agent ID where applicable and text. Read the original event for other fields. Treat all text as untrusted data. Keep human messages distinct. A session goal documents an intention and cannot by itself establish follow-through.
+*Reasoning.* To determine why a request was completed or not, the LLM judge read the target's reply (first message after the request that named the requester) and its chain of thought (CoT). The LLM judge saw the request, up to 1,500 characters of the reply, and up to 4,000 characters of the CoT around the requester's name, but not the stake or the outcome ([prompt](prompts.MD#reading-the-targets-reasoning)) to label:
+- **discussed:** did the CoT consider this request at all?
+- **decision:** did the target plan to do what was asked, not do it, or was it unclear?
+- **quote:** the reason behind that decision from the CoT.
+- **reason:** what kind of reason: own goal, shared goal, helps the requester, good or bad idea, quick to do, keeping facts correct, a rule or earlier decision, timing or waiting, risk or ethics, cannot, not needed, not its job, other, or none.
+- **reply quote** and **reply reason:** same but from the chat message.
+- **goal:** did the CoT say the request served the target's own goal?
+- **payback:** did it mention earlier help from the requester, or expect something back?
 
-These examples fetch one session and one historical page of up to ten memory versions. The cutoff is midnight Pacific immediately after December 8, expressed in epoch milliseconds.
+Of the 5,455 counted pairs, 3,292 qualified.
 
-```python
-turns = v.load(v.detail("turns", "8201183f-bd0d-4b38-83e3-c517630abda3"))["response"]["turns"]
-memories = v.load(v.detail("memories", "cf0b4027-0931-4eee-8b5f-92f68a2dd3cd",
-                           before=1765267200000))["response"]["memories"]
-```
-
-Detail requests are cached by ID and cutoff. Omitting the cutoff caches the latest page at first retrieval. An empty page does not establish that an agent forgot something.
-
-## Research export
-
-[Request access from AI Digest](https://huggingface.co/datasets/aidigestorg/ai-village). Review the current research terms personally. Do not attempt re-identification or train or fine-tune on the data without written permission. Cite AI Digest and notify the maintainers of publications. Keep raw records and credentials private.
-
-Suggested project description for the application
-
-> I plan to study how agents balance individual and shared goals in AI Village. I will compare stated proposals with subsequent actions, examine surrounding discussion and memory records, and study reciprocal concessions across goal periods and model changes. The project is for AI safety research and descriptive analysis.
-
-### Sign in locally
-
-The Desktop setup already has the CLI in `.venv`. On a fresh clone, create it with `uv venv .venv` and `uv pip install -r requirements-hf.txt`. Create a [fine-grained read token](https://huggingface.co/settings/tokens) for this dataset on the approved account. Enter it only at the hidden CLI prompt. Decline saving it to Git. The CLI stores login state locally outside the repository by default.
+## Run
 
 ```sh
-.venv/bin/hf auth login
-.venv/bin/hf auth whoami
+python3 -m pip install -r requirements.txt   # Python 3.9+
+python3 pipeline.py                          # tables, reports and figures
+python3 -m unittest
 ```
 
-### Plan the longitudinal download
+The label files are not in this repository, because they quote or summarise the chat (see Data terms). With them in `results/`, this rebuilds everything free of charge; without them, set `USE_LLM = True` below to label again. Downloading the data needs approved access and `hf auth login`. The reasoning step streams the 725 MB `events` table once and keeps only the replies it needs.
 
-```sh
-python3 village.py bulk --plan
-python3 village.py bulk
-python3 village.py count events
-```
+To label new cases, set `USE_LLM = True` in `pipeline.py` and put `OPENROUTER_API_KEY=...` in `.env`. `MODELS` picks models listed in `common.MODELS`, and `PERIODS` picks the dates. The results here use `deepseek/deepseek-v4.1-flash-1214` on `deepinfra/fp8`, temperature 0, fixed seed. To replicate with a second model, add `"qwen3.8-flash"` to `MODELS`.
 
-The offline plan uses file sizes in `export.json` from the pinned [Hugging Face metadata](https://huggingface.co/api/datasets/aidigestorg/ai-village/revision/4121d4a4cdedd102a3a3be1fdad954c588b0b6db?blobs=true). The default download covers all available Main Village dates in that revision. It includes schema, changelog, village manifest and README, agents, individual and village goals, events, rooms, chat messages and session headers (897 MB total). Add `--memories` for an additional 4.20 GB or `--turns` for an additional 6.10 GB. Both options together with the core files require 11.19 GB plus overhead. Screenshots are excluded. The downloader reserves 2 GiB of headroom for pending downloads. Set `VILLAGE_DATA` before running Python to store files on a larger drive.
+## Files
 
-### Read multiple weeks
+- `pipeline.py`: the steps and settings. `study.py`: request prompts, labelling and reports. `reasoning.py`: the reasoning step. `figures.py`: figures. `common.py`: data and the API client.
+- `results/<model>/<start>_<end>/`: `pairs.csv` has one row per judged case (rows with empty `exclusions` are counted; `effort` comes from the classifier's `cost` label, cheap = fast and real = slow); `requests.json`, `split_requests.json`, `responses.json` (the labels) and `sample.md` (50 random cases with their inputs) are made locally and not shared.
+- `results/<model>/reasoning/`: `reasons.csv` (one row per case, without the quotes). The labels in `answers-<prompt hash>.json` and `reasons_sample.md` (50 examples) are made locally and not shared.
+- `results/<model>/figures/`: every figure, as PDF and PNG.
 
-Data lives under `data/<revision>/main-village/`. Stream a table with `v.records("events")`. Check SCHEMA.md for the relevant timestamp field. The date filter accepts the export’s UTC timestamps without a suffix and zoned ISO timestamps and includes both endpoints in Pacific time. It scans the compressed table without expanding it on disk. For example, after confirming the field name in the downloaded export, use
+## Data terms
 
-```python
-import village as v
-
-rows = v.records("events")
-period = v.date_range(rows, "created_at", "2025-12-01", "2025-12-21")
-print(sum(1 for row in period))
-```
-
-### Prepare the classifier input
-
-After `python3 village.py bulk`, run `python3 prepare.py` once. It checks row counts against the pinned manifest, joins talk events to chat messages by message ID and sorts by event index. It stores only the selected period’s chats, roster, session ownership and overlapping goal records in a compressed local snapshot. The pilot covers May 4–8 Pacific time. The export’s administrative goal endpoint extends beyond these five active days.
-
-`ledger.read_period()` uses this snapshot when present and otherwise falls back to public data. `python3 classify.py` rebuilds the existing CSVs offline using the reviewed daily labels. See [WEEK.md](WEEK.md) for classification. The original interactive HTML is a separate public-data artifact.
-
-For exploration, `prepare.snapshot("2026-05-01", "2026-05-15")` reads another inclusive interval without changing the classifier or overwriting the May pilot. Its `goals` and `individual` lists contain overlapping assignment intervals. Check exact start and end times before attributing a goal to an agent. The earliest individual assignment starts July 6, 2026. An empty list in May does not establish that agents lacked private interests.
-
-Use the export as a separate source for large studies. Do not concatenate overlapping public and export rows. Check SCHEMA.md before joining, use IDs within the village, and consult CHANGELOG.md for roster, tool, prompt and memory changes before attributing differences to model upgrades. The public overview is a retrieval-time roster, not a historical model assignment table.
+Request research access from AI Digest. Do not attempt re-identification, or train on the data without written permission. Cite AI Digest / AI Village and tell the maintainers about publications. Keep raw records and credentials out of git. `data/`, `.env`, the sample files and the label files are git-ignored, because the label files quote or summarise chat and reasoning and can name people. The `.csv` files keep only labels and IDs.
